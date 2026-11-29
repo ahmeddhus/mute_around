@@ -17,6 +17,7 @@ flutter analyze --fatal-infos          # must be clean
 dart format .                          # must produce no changes
 flutter test                           # all tests pass
 flutter run -d macos                   # or -d windows
+tool/install_macos.sh [--open]         # release build → /Applications (macOS)
 
 # Native engine (C + Rust): unit, WAV-fixture and zero-allocation tests
 cmake -S native/engine -B build/native-tests -DCMAKE_BUILD_TYPE=Release

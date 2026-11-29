@@ -193,6 +193,10 @@ dart run build_runner build -d
 flutter run -d macos        # or: flutter run -d windows
 ```
 
+To build a release copy and install it in `/Applications` on macOS, run
+`tool/install_macos.sh` (add `--open` to launch it afterwards). It quits a
+running copy, replaces it and needs no `sudo`.
+
 Already cloned without submodules? Run
 `git submodule update --init --recursive`.
 
