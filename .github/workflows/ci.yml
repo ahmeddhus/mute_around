@@ -87,7 +87,7 @@ jobs:
     steps:
       # Submodules (shallow) because pubspec.yaml lists their LICENSE files as
       # assets, and analyze fails on missing assets. Nothing is compiled here.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           submodules: recursive
 
@@ -125,7 +125,7 @@ jobs:
     env:
       NATIVE: ${{ needs.changes.outputs.native }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           submodules: recursive
 
@@ -224,7 +224,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           submodules: recursive
 
