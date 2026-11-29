@@ -198,24 +198,6 @@ jobs:
       - name: Generate code
         run: dart run build_runner build -d
 
-      # cnativeapi (the native core of the nativeapi package) builds a whole
-      # C++ library from source in its build hook: about 130 s on macOS and
-      # 80 s on Windows, every run. Its output only changes with the package
-      # version, so cache it by pubspec.lock. The hooks runner still checks
-      # every input's content hash and rebuilds if anything differs, so a
-      # stale cache costs time, never correctness. Only third-party hooks are
-      # cached; our own (mute_around) always runs. The key includes the app
-      # build, which needs its own hook outputs.
-      - name: Cache third-party build hook outputs
-        uses: actions/cache@v5
-        with:
-          path: |
-            .dart_tool/hooks_runner/cnativeapi
-            .dart_tool/hooks_runner/shared/cnativeapi
-            .dart_tool/hooks_runner/objective_c
-            .dart_tool/hooks_runner/shared/objective_c
-          key: hooks-v1-${{ runner.os }}-${{ runner.arch }}-${{ env.FLUTTER_VERSION }}-app-${{ env.NATIVE }}-${{ hashFiles('pubspec.lock') }}
-
       # The CMake project runs the build hook's exact cargo command into the
       # hook's --target-dir. Building the shim here, before `flutter test`,
       # shows cargo's output (the hooks runner hides it), including why any
