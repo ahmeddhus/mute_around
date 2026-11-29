@@ -1,5 +1,15 @@
 # Checks every pull request (and every push to master) on both supported
 # platforms. Mirrors the "Commands" section of CLAUDE.md.
+#
+# Layout:
+#   changes   decides, from the PR's files, which jobs below are needed
+#   lint      format + codegen + analyze on Linux: fast, fails early
+#   flutter   Dart tests (+ native tests and app build) on macOS and Windows
+#   licenses  Rust crate licenses, only when the Rust dependencies change
+#   ci-ok     the single required check: passes when every job above either
+#             passed or was skipped as not needed
+#
+# Pushes to master and manual runs always run everything.
 name: CI
 
 on:
@@ -10,7 +20,7 @@ on:
 
 permissions:
   contents: read
-  # Lets the native-changes step list a PR's files.
+  # Lets the changes job list a PR's files.
   pull-requests: read
 
 # A new push to the same PR cancels the run that's still going.
@@ -25,51 +35,105 @@ env:
   MUTE_DF_CARGO_TARGET_DIR: .dart_tool/hooks_runner/shared/mute_around/build/cargo
 
 jobs:
-  flutter:
-    name: Flutter + native engine (${{ matrix.os }})
-    # While the repo is private, macOS/Windows minutes are billed at a
-    # multiplier, so this job only runs when started by hand (Actions → CI →
-    # Run workflow). Once the repo is public it runs on every PR and push.
-    if: ${{ !github.event.repository.private || github.event_name == 'workflow_dispatch' }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+  changes:
+    name: Detect changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+      native: ${{ steps.filter.outputs.native }}
+      rust_deps: ${{ steps.filter.outputs.rust_deps }}
     steps:
-      - uses: actions/checkout@v4
-        with:
-          submodules: recursive
-
-      # The native tests and the full app build only matter when a PR touches
-      # the engine, the build hook, the runner projects or dependencies. The
-      # job still runs (and reports) either way, so required checks never sit
-      # pending the way a workflow-level `paths:` filter would leave them.
-      # Pushes to master and manual runs always do everything.
-      - name: Detect native changes
-        id: changes
-        shell: bash
+      # Reads the file list from the API, so no checkout is needed.
+      #   code       anything but docs: run lint and the platform jobs
+      #   native     engine, build hook, runner projects or dependencies: also
+      #              run the native tests and build the app
+      #   rust_deps  anything that can change the linked Rust crates or their
+      #              generated license list: run the licenses job
+      # Changes to the workflows themselves turn everything on.
+      - name: Classify changed files
+        id: filter
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
         run: |
-          native=true
+          code=true native=true rust_deps=true
           if [ "$EVENT" = pull_request ]; then
             files=$(gh api "repos/$REPO/pulls/$PR/files" --paginate --jq '.[].filename')
-            pattern='^(native/|hook/|macos/|windows/|lib/core/native/|\.github/workflows/|\.gitmodules$|pubspec\.(yaml|lock)$)'
-            grep -qE "$pattern" <<<"$files" || native=false
+            # Only the root LICENSE: the nested LICENSE files are app assets.
+            docs='(\.md$|^docs/|^LICENSE$|^\.claude/)'
+            ci='^\.github/'
+            native_re="$ci|^(native/|hook/|macos/|windows/|lib/core/native/|\.gitmodules$|pubspec\.(yaml|lock)$)"
+            rust_re="$ci|^(native/engine/dfshim/|native/engine/third_party/(deepfilternet$|deny\.toml$|rust_licenses\.json$)|tool/rust_licenses\.dart$|\.gitmodules$)"
+            grep -qvE "$docs" <<<"$files" || code=false
+            grep -qE "$native_re" <<<"$files" || native=false
+            grep -qE "$rust_re" <<<"$files" || rust_deps=false
+            echo "Changed files:"; sed 's/^/  /' <<<"$files"
           fi
-          echo "native=$native" >> "$GITHUB_OUTPUT"
-          echo "Native steps: $native"
+          {
+            echo "code=$code"
+            echo "native=$native"
+            echo "rust_deps=$rust_deps"
+          } | tee -a "$GITHUB_OUTPUT"
+
+  lint:
+    name: Format + analyze
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      # Submodules (shallow) because pubspec.yaml lists their LICENSE files as
+      # assets, and analyze fails on missing assets. Nothing is compiled here.
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      - name: Install Dart dependencies
+        run: flutter pub get
+
+      # Before build_runner, so generated (uncommitted) files aren't checked.
+      - name: Check formatting
+        run: dart format --output=none --set-exit-if-changed .
+
+      - name: Generate code
+        run: dart run build_runner build -d
+
+      - name: Analyze
+        run: flutter analyze --fatal-infos
+
+  flutter:
+    name: Flutter + native engine (${{ matrix.os }})
+    # Waits for lint, so a formatting or analyzer error doesn't start two
+    # long platform builds.
+    needs: [changes, lint]
+    if: needs.changes.outputs.code == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      NATIVE: ${{ needs.changes.outputs.native }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
 
       # libASPL's CMake reads its version with `git describe --tags`, which
       # fails on checkout's shallow, tagless submodule clone. It's small, so
       # fetch its full history and tags (DeepFilterNet's stays shallow).
       - name: Fetch libASPL tags
-        if: runner.os == 'macOS' && steps.changes.outputs.native == 'true'
+        if: runner.os == 'macOS' && env.NATIVE == 'true'
         run: git -C native/macos_hal/third_party/libASPL fetch --unshallow --tags
 
       - uses: dtolnay/rust-toolchain@stable
@@ -107,16 +171,9 @@ jobs:
       - name: Install Dart dependencies
         run: flutter pub get
 
-      # Before build_runner, so generated (uncommitted) files aren't checked.
-      - name: Check formatting
-        if: runner.os == 'macOS'
-        run: dart format --output=none --set-exit-if-changed .
-
+      # The tests import generated code. (Format and analyze ran in lint.)
       - name: Generate code
         run: dart run build_runner build -d
-
-      - name: Analyze
-        run: flutter analyze --fatal-infos
 
       # The CMake project runs the build hook's exact cargo command into the
       # hook's --target-dir. Building the shim here, before `flutter test`,
@@ -143,25 +200,27 @@ jobs:
 
       # Unit, WAV-fixture and zero-allocation tests for the C engine.
       - name: Build native tests
-        if: steps.changes.outputs.native == 'true'
+        if: env.NATIVE == 'true'
         run: cmake --build build/native-tests --config Release
 
       - name: Run native tests
-        if: steps.changes.outputs.native == 'true'
+        if: env.NATIVE == 'true'
         run: ctest --test-dir build/native-tests --build-config Release --output-on-failure
 
       # Catches breakage in the build hook, the HAL plug-in (macOS) and the
       # runner projects that the tests above don't compile.
       - name: Build app (macOS)
-        if: runner.os == 'macOS' && steps.changes.outputs.native == 'true'
+        if: runner.os == 'macOS' && env.NATIVE == 'true'
         run: flutter build macos --debug
 
       - name: Build app (Windows)
-        if: runner.os == 'Windows' && steps.changes.outputs.native == 'true'
+        if: runner.os == 'Windows' && env.NATIVE == 'true'
         run: flutter build windows --debug
 
   licenses:
     name: Rust dependency licenses
+    needs: changes
+    if: needs.changes.outputs.rust_deps == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -186,3 +245,22 @@ jobs:
 
       - name: Rust crate license texts are up to date
         run: dart tool/rust_licenses.dart --check
+
+  # The one check to mark as required in the branch ruleset. A job skipped by
+  # its `if:` counts as passed here; a failed or cancelled one fails this job.
+  # (A skipped matrix job can't be required itself: it reports its name with
+  # `${{ matrix.os }}` unexpanded.)
+  ci-ok:
+    name: CI result
+    needs: [changes, lint, flutter, licenses]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check job results
+        env:
+          FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$RESULTS"
+          [ "$FAILED" = false ]
