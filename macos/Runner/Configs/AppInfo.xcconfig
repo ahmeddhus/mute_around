@@ -6,6 +6,9 @@
 
 // The application's name. By default this is also the title of the Flutter window.
 PRODUCT_NAME = Mute Around
+// Debug builds get their own name so they're easy to tell apart from an
+// installed release build in Spotlight, Launchpad and the Dock.
+PRODUCT_NAME[config=Debug] = Mute Around - Debug
 
 // The application's bundle identifier
 PRODUCT_BUNDLE_IDENTIFIER = com.ahmeddhus.mutearound.muteAround
