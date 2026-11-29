@@ -3,8 +3,9 @@
 #
 # Layout:
 #   changes   decides, from the PR's files, which jobs below are needed
-#   lint      format + codegen + analyze on Linux: fast, fails early
-#   flutter   Dart tests (+ native tests and app build) on macOS and Windows
+#   lint      format + codegen + analyze on Linux
+#   flutter   Dart tests (+ native tests and app build) on macOS and Windows,
+#             in parallel with lint so a green run isn't held up by it
 #   licenses  Rust crate licenses, only when the Rust dependencies change
 #   ci-ok     the single required check: passes when every job above either
 #             passed or was skipped as not needed
@@ -104,6 +105,18 @@ jobs:
       - name: Check formatting
         run: dart format --output=none --set-exit-if-changed .
 
+      # build_runner keeps its asset graph and its AOT-compiled build script
+      # in .dart_tool/build. Restoring them roughly halves codegen on a fresh
+      # checkout; inputs are checked by content, so a stale cache only means
+      # more work, never wrong output. Saved per commit, restored from the
+      # newest one with the same toolchain and dependencies.
+      - name: Cache build_runner state
+        uses: actions/cache@v5
+        with:
+          path: .dart_tool/build
+          key: build-runner-v1-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('pubspec.lock', 'build.yaml') }}-${{ github.sha }}
+          restore-keys: build-runner-v1-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('pubspec.lock', 'build.yaml') }}-
+
       - name: Generate code
         run: dart run build_runner build -d
 
@@ -112,9 +125,7 @@ jobs:
 
   flutter:
     name: Flutter + native engine (${{ matrix.os }})
-    # Waits for lint, so a formatting or analyzer error doesn't start two
-    # long platform builds.
-    needs: [changes, lint]
+    needs: changes
     if: needs.changes.outputs.code == 'true'
     strategy:
       fail-fast: false
@@ -172,6 +183,18 @@ jobs:
         run: flutter pub get
 
       # The tests import generated code. (Format and analyze ran in lint.)
+      # build_runner keeps its asset graph and its AOT-compiled build script
+      # in .dart_tool/build. Restoring them roughly halves codegen on a fresh
+      # checkout; inputs are checked by content, so a stale cache only means
+      # more work, never wrong output. Saved per commit, restored from the
+      # newest one with the same toolchain and dependencies.
+      - name: Cache build_runner state
+        uses: actions/cache@v5
+        with:
+          path: .dart_tool/build
+          key: build-runner-v1-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('pubspec.lock', 'build.yaml') }}-${{ github.sha }}
+          restore-keys: build-runner-v1-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('pubspec.lock', 'build.yaml') }}-
+
       - name: Generate code
         run: dart run build_runner build -d
 
