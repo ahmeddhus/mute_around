@@ -42,12 +42,23 @@ done
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-# Rust from rustup may not be on PATH in a non-login shell.
-if ! command -v cargo >/dev/null && [[ -f "$HOME/.cargo/env" ]]; then
-  # shellcheck source=/dev/null
-  source "$HOME/.cargo/env"
+# cargo may be installed but not on PATH: rustup's default location, or
+# Homebrew's keg-only rustup. Look there before giving up.
+if ! command -v cargo >/dev/null; then
+  for dir in "$HOME/.cargo/bin" /opt/homebrew/opt/rustup/bin /usr/local/opt/rustup/bin; do
+    if [[ -x "$dir/cargo" ]]; then
+      export PATH="$dir:$PATH"
+      break
+    fi
+  done
 fi
-for tool in flutter cargo cmake xcodebuild; do
+if ! command -v cargo >/dev/null; then
+  echo "error: cargo not found. Install Rust with rustup (https://rustup.rs):" >&2
+  echo "  curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh" >&2
+  echo "then open a new terminal and run this script again." >&2
+  exit 1
+fi
+for tool in flutter cmake xcodebuild; do
   command -v "$tool" >/dev/null || {
     echo "error: $tool not found. Run /setup-macos in Claude Code or see README 'Build from source'." >&2
     exit 1
