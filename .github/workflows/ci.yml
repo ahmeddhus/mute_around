@@ -218,6 +218,17 @@ jobs:
         shell: bash
         run: .github/scripts/cargo-source-mtimes.sh record "$MUTE_DF_CARGO_TARGET_DIR"
 
+      # TEMPORARY (remove before merge): splits `flutter test` into the
+      # build hook + first compile, and the rest, with verbose timings.
+      - name: "TEMP: time build hook + one test"
+        shell: bash
+        run: |
+          start=$(date +%s)
+          flutter test -v test/core/result_test.dart > verbose.log 2>&1 || { tail -50 verbose.log; exit 1; }
+          echo "Took $(( $(date +%s) - start )) s"
+          grep -nE "\[ *\+[0-9]{3,} ms\]" verbose.log | head -80
+          echo ---; grep -niE "hook|native_toolchain|clang|cl\.exe|link" verbose.log | head -60
+
       - name: Dart tests
         run: flutter test
 
