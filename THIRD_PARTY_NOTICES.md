@@ -65,10 +65,12 @@ dart tool/rust_licenses.dart
 
 CI runs `dart tool/rust_licenses.dart --check` and fails if it's out of date.
 
-## Tray icons
+## App and tray icons
 
-`assets/tray/` icons are drawn by `tool/make_tray_icons.dart` from simple
-shapes, in this repository; CC0 1.0.
+The app icons (`macos/Runner/Assets.xcassets/AppIcon.appiconset/`,
+`windows/runner/resources/app_icon.ico`) and the `assets/tray/` icons are
+drawn by `tool/make_icons.dart` from simple shapes, in this repository;
+CC0 1.0.
 
 The WAV fixtures in `native/engine/tests/fixtures/` are synthetic, generated
 by this repository, and released under CC0 1.0.
