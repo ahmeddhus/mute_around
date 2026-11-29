@@ -20,6 +20,9 @@ concurrency:
 
 env:
   FLUTTER_VERSION: 3.50.1
+  # The build hook's cargo --target-dir (hook/build.dart: outputDirectoryShared
+  # + cargo/), relative to the repository root.
+  MUTE_DF_CARGO_TARGET_DIR: .dart_tool/hooks_runner/shared/mute_around/build/cargo
 
 jobs:
   flutter:
@@ -74,13 +77,26 @@ jobs:
       # DeepFilterNet (libDF + tract) is the slowest part of the build. The
       # Dart build hook compiles it, and the CMake test project reuses the
       # hook's --target-dir (see "Configure native tests"). Cache the cargo
-      # registry and that target dir (rust-cache keeps dependencies, drops
-      # our own crate).
+      # registry and that whole target dir, our mute_df crate included: its
+      # thin-LTO link over every dependency is the slowest single step.
       - uses: Swatinem/rust-cache@v2
         with:
+          # v1: caches saved before the source-timestamp steps lack mute_df
+          # and the source record, and rust-cache never re-saves a key.
+          prefix-key: v1-rust
           workspaces: |
             native/engine/dfshim -> ../../../.dart_tool/hooks_runner/shared/mute_around/build/cargo
+          cache-workspace-crates: true
           cache-on-failure: true
+
+      # Cargo checks path crates (mute_df, and libDF from the submodule) by
+      # mtime, and the checkout makes every file look new, so a restored
+      # cache was rebuilt from libDF up. Files unchanged since the cached
+      # build get an old mtime again; changed ones still rebuild. See the
+      # script for details.
+      - name: Restore Rust source timestamps
+        shell: bash
+        run: .github/scripts/cargo-source-mtimes.sh restore "$MUTE_DF_CARGO_TARGET_DIR"
 
       - uses: subosito/flutter-action@v2
         with:
@@ -102,19 +118,30 @@ jobs:
       - name: Analyze
         run: flutter analyze --fatal-infos
 
+      # The CMake project runs the build hook's exact cargo command into the
+      # hook's --target-dir. Building the shim here, before `flutter test`,
+      # shows cargo's output (the hooks runner hides it), including why any
+      # crate is rebuilt (CARGO_TERM_VERBOSE). The hook then finds it fresh,
+      # and the native tests below link the same library.
+      - name: Configure native tests
+        run: >
+          cmake -S native/engine -B build/native-tests -DCMAKE_BUILD_TYPE=Release
+          -DMUTE_DF_CARGO_TARGET_DIR:PATH=${{ env.MUTE_DF_CARGO_TARGET_DIR }}
+
+      - name: Build DeepFilterNet shim
+        env:
+          CARGO_TERM_VERBOSE: 'true'
+        run: cmake --build build/native-tests --config Release --target mute_df_build
+
+      # Only after a complete build, so the record always matches the cache.
+      - name: Record Rust source blobs
+        shell: bash
+        run: .github/scripts/cargo-source-mtimes.sh record "$MUTE_DF_CARGO_TARGET_DIR"
+
       - name: Dart tests
         run: flutter test
 
-      # Unit, WAV-fixture and zero-allocation tests for the C engine. They
-      # link the DeepFilterNet shim that `flutter test` built through the hook
-      # (same cargo invocation, same target dir), so cargo doesn't compile it
-      # again.
-      - name: Configure native tests
-        if: steps.changes.outputs.native == 'true'
-        run: >
-          cmake -S native/engine -B build/native-tests -DCMAKE_BUILD_TYPE=Release
-          -DMUTE_DF_CARGO_TARGET_DIR:PATH=.dart_tool/hooks_runner/shared/mute_around/build/cargo
-
+      # Unit, WAV-fixture and zero-allocation tests for the C engine.
       - name: Build native tests
         if: steps.changes.outputs.native == 'true'
         run: cmake --build build/native-tests --config Release
