@@ -89,6 +89,10 @@ line:
 - Code-signing errors → the project builds unsigned for development. Report
   the error to the user. Don't add a signing identity, and never commit one.
 
+If the user wants a release build installed in `/Applications` instead of a
+debug run, use `tool/install_macos.sh` (add `--open` to launch it). Don't
+reimplement its steps; if it fails, fix the cause and rerun it.
+
 ## 6. First run (tell the user)
 
 The setup screen asks for microphone access, then offers **Install Mute
