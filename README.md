@@ -9,6 +9,11 @@ microphone.
   <img src="docs/screenshot.webp" alt="Mute Around on macOS: processing on, noise reduction set to High, auto gain on, with live input and output meters" width="600">
 </p>
 
+**Before and after** (turn the sound on): the same microphone with Mute
+Around bypassed, then processing.
+
+https://github.com/user-attachments/assets/d3b99ddb-a981-4048-a1a9-24b5b183cae9
+
 - **Noise suppression** with [DeepFilterNet 3](https://github.com/Rikorose/DeepFilterNet)
   (low-latency model): fans, air conditioning, hum, keyboard clicks, street
   noise. Three strengths: Low, Medium, High.
