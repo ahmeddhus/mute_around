@@ -20,6 +20,8 @@ class WindowBehavior {
     _setUiVisible(visible: false);
   }
 
+  bool get isWindowVisible => _window.isVisible;
+
   void showWindow() {
     _window.show();
     _setUiVisible(visible: true);

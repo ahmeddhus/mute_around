@@ -27,6 +27,11 @@ class HomePage extends StatelessWidget {
         title: const Text('Mute Around'),
         actions: [
           IconButton(
+            tooltip: 'Settings',
+            icon: const Icon(Icons.settings_outlined),
+            onPressed: () => const SettingsRoute().push<void>(context),
+          ),
+          IconButton(
             tooltip: 'About',
             icon: const Icon(Icons.info_outline),
             onPressed: () => const AboutRoute().push<void>(context),

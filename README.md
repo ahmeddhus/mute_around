@@ -24,7 +24,10 @@ https://github.com/user-attachments/assets/d3b99ddb-a981-4048-a1a9-24b5b183cae9
   raw audio by itself instead of crackling, and resumes when it can.
 - **Live meters** for the input and the cleaned output.
 - **Runs in the background** from the menu bar (macOS) or the system tray
-  (Windows).
+  (Windows), and **starts at login** (hidden) so the Mute Around microphone
+  works in meetings without opening the app first. Turn it off in Settings.
+  Quitting while processing asks first, since meeting apps would hear
+  silence.
 - **Private**: everything runs on your computer. No network, no accounts,
   no telemetry, nothing recorded.
 

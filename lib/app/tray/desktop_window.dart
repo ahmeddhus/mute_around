@@ -10,6 +10,8 @@ abstract interface class DesktopWindow {
   void show();
 
   void hide();
+
+  bool get isVisible;
 }
 
 /// [DesktopWindow] on `window_manager`'s native API.
@@ -37,4 +39,7 @@ final class NativeDesktopWindow implements DesktopWindow {
 
   @override
   void hide() => _window?.hide();
+
+  @override
+  bool get isVisible => _window?.isVisible ?? false;
 }

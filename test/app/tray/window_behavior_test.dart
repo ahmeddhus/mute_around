@@ -7,6 +7,10 @@ import 'package:mute_around/features/pipeline/domain/usecases/set_ui_visible.dar
 class FakeWindow implements DesktopWindow {
   void Function()? onClose;
   final calls = <String>[];
+  bool visible = false;
+
+  @override
+  bool get isVisible => visible;
 
   @override
   void interceptClose(void Function() onCloseRequested) =>

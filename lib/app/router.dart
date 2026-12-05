@@ -1,6 +1,8 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:mute_around/features/background/presentation/bloc/background_settings_cubit.dart';
+import 'package:mute_around/features/background/presentation/pages/background_settings_page.dart';
 import 'package:mute_around/features/pipeline/presentation/bloc/diagnostics_cubit.dart';
 import 'package:mute_around/features/pipeline/presentation/bloc/levels_cubit.dart';
 import 'package:mute_around/features/pipeline/presentation/pages/about_page.dart';
@@ -44,6 +46,19 @@ class AboutRoute extends GoRouteData with $AboutRoute {
   );
 }
 
+/// Start at login and ask before quitting.
+@TypedGoRoute<SettingsRoute>(path: '/settings')
+class SettingsRoute extends GoRouteData with $SettingsRoute {
+  const SettingsRoute();
+
+  @override
+  Widget build(BuildContext context, GoRouterState state) => BlocProvider(
+    create: (context) =>
+        context.read<BackgroundSettingsCubitFactory>().create(),
+    child: const BackgroundSettingsPage(),
+  );
+}
+
 /// Builds the app's router. [setup] drives the first-run redirect, which
 /// re-runs whenever [refresh] notifies (a `StreamListenable` over
 /// `setup.stream`, owned and disposed by the caller).
@@ -60,7 +75,7 @@ GoRouter createRouter({
 /// - Home goes to Setup until the virtual mic is ready and permission
 ///   allows processing (Windows `notDetermined` passes).
 /// - Setup goes Home once everything is ready, where processing starts.
-/// - Nothing moves before the first check finishes, or on About.
+/// - Nothing moves before the first check finishes, or on About/Settings.
 String? setupRedirect(SetupState state, String path) {
   if (!state.isChecked) return null;
   final home = const HomeRoute().location;

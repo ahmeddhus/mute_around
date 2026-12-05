@@ -9,6 +9,7 @@ import 'package:mute_around/app/app.dart';
 import 'package:mute_around/core/app_version.dart';
 import 'package:mute_around/core/platform.dart';
 import 'package:mute_around/core/result.dart';
+import 'package:mute_around/features/background/presentation/bloc/background_settings_cubit.dart';
 import 'package:mute_around/features/pipeline/domain/entities/audio_levels.dart';
 import 'package:mute_around/features/pipeline/domain/entities/engine_stats.dart';
 import 'package:mute_around/features/pipeline/domain/entities/pipeline_status.dart';
@@ -30,6 +31,9 @@ class MockLevelsCubit extends MockCubit<AudioLevels> implements LevelsCubit {}
 
 class MockDiagnosticsCubit extends MockCubit<EngineStats?>
     implements DiagnosticsCubit {}
+
+class MockBackgroundSettingsCubit extends MockCubit<BackgroundSettingsState>
+    implements BackgroundSettingsCubit {}
 
 class MockStopPipeline extends Mock implements StopPipeline {}
 
@@ -94,6 +98,13 @@ void main() {
           final d = MockDiagnosticsCubit();
           when(() => d.state).thenReturn(null);
           return d;
+        },
+        createBackgroundSettingsCubit: () {
+          final settings = MockBackgroundSettingsCubit();
+          when(() => settings.state)
+              .thenReturn(const BackgroundSettingsState());
+          when(settings.load).thenAnswer((_) async {});
+          return settings;
         },
         appVersion: const AppVersion('1.0.0+1'),
         createLevelsCubit: () {
@@ -189,5 +200,14 @@ void main() {
     final response = await tester.binding.handleRequestAppExit();
     expect(response, AppExitResponse.exit);
     verifyInOrder([() => stop(), () => flush()]);
+  });
+
+  testWidgets('the Settings button opens Settings', (tester) async {
+    await pumpApp(tester);
+    await emitSetup(tester, _ready);
+    await tester.tap(find.byTooltip('Settings'));
+    await tester.pumpAndSettle();
+    expect(find.text('Start at login'), findsOneWidget);
+    expect(find.text('Ask before quitting'), findsOneWidget);
   });
 }

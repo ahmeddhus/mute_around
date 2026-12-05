@@ -2,7 +2,10 @@
 #include <flutter/flutter_view_controller.h>
 #include <windows.h>
 
+#include <algorithm>
+
 #include "flutter_window.h"
+#include "startup_channel.h"
 #include "utils.h"
 
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
@@ -21,10 +24,37 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
 
   std::vector<std::string> command_line_arguments =
       GetCommandLineArguments();
+  const bool start_hidden =
+      std::find(command_line_arguments.begin(), command_line_arguments.end(),
+                StartupChannel::kStartHiddenArgument) !=
+      command_line_arguments.end();
+
+  // One instance at a time. With the login item Mute Around is usually
+  // already running, hidden in the notification area, when the user opens
+  // it again: show that instance's window instead of starting a second
+  // engine. Debug builds use their own name so they run beside a release.
+#ifdef _DEBUG
+  constexpr wchar_t kInstanceMutex[] = L"Local\\MuteAround.Instance.Debug";
+#else
+  constexpr wchar_t kInstanceMutex[] = L"Local\\MuteAround.Instance";
+#endif
+  HANDLE instance_mutex = ::CreateMutexW(nullptr, FALSE, kInstanceMutex);
+  if (instance_mutex != nullptr && ::GetLastError() == ERROR_ALREADY_EXISTS) {
+    if (!start_hidden) {
+      if (HWND running = ::FindWindowW(L"FLUTTER_RUNNER_WIN32_WINDOW",
+                                       L"Mute Around")) {
+        ::ShowWindow(running, ::IsIconic(running) ? SW_RESTORE : SW_SHOW);
+        ::SetForegroundWindow(running);
+      }
+    }
+    ::CloseHandle(instance_mutex);
+    ::CoUninitialize();
+    return EXIT_SUCCESS;
+  }
 
   project.set_dart_entrypoint_arguments(std::move(command_line_arguments));
 
-  FlutterWindow window(project);
+  FlutterWindow window(project, start_hidden);
   Win32Window::Point origin(10, 10);
   Win32Window::Size size(1280, 720);
   if (!window.Create(L"Mute Around", origin, size)) {
@@ -39,5 +69,6 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   }
 
   ::CoUninitialize();
+  if (instance_mutex != nullptr) ::CloseHandle(instance_mutex);
   return EXIT_SUCCESS;
 }

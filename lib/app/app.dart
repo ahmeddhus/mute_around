@@ -8,10 +8,13 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mute_around/app/router.dart';
 import 'package:mute_around/app/router_refresh.dart';
 import 'package:mute_around/app/tray/desktop_shell.dart';
+import 'package:mute_around/app/tray/quit_flow.dart';
 import 'package:mute_around/app/tray/tray_controller.dart';
 import 'package:mute_around/app/tray/window_behavior.dart';
 import 'package:mute_around/core/app_version.dart';
 import 'package:mute_around/core/platform.dart';
+import 'package:mute_around/features/background/presentation/bloc/background_settings_cubit.dart';
+import 'package:mute_around/features/background/presentation/widgets/quit_confirmation_dialog.dart';
 import 'package:mute_around/features/pipeline/domain/entities/pipeline_status.dart';
 import 'package:mute_around/features/pipeline/domain/usecases/stop_pipeline.dart';
 import 'package:mute_around/features/pipeline/presentation/bloc/diagnostics_cubit.dart';
@@ -34,6 +37,7 @@ class MuteAround extends StatefulWidget {
     required this.createSetupCubit,
     required this.createLevelsCubit,
     required this.createDiagnosticsCubit,
+    required this.createBackgroundSettingsCubit,
     required this.appVersion,
     required this.stopPipeline,
     required this.flushSettings,
@@ -45,12 +49,13 @@ class MuteAround extends StatefulWidget {
   final SetupCubit Function() createSetupCubit;
   final LevelsCubit Function() createLevelsCubit;
   final DiagnosticsCubit Function() createDiagnosticsCubit;
+  final BackgroundSettingsCubit Function() createBackgroundSettingsCubit;
   final AppVersion appVersion;
   final StopPipeline stopPipeline;
   final FlushSettings flushSettings;
   final HostInfo hostInfo;
 
-  /// Tray icon and hide-to-tray; `null` in widget tests.
+  /// Tray icon, hide-to-tray and quit confirmation; `null` in widget tests.
   final DesktopShell? shell;
 
   @override
@@ -84,17 +89,49 @@ class _MuteAroundState extends State<MuteAround> {
     );
     if (shell != null) {
       final window = WindowBehavior(shell.window, shell.setUiVisible)..init();
+      final quit = QuitFlow(
+        window: window,
+        isProcessing: () => _pipeline.state.isActive,
+        shouldConfirm: shell.getConfirmQuit.call,
+        confirm: _confirmQuit,
+        stopConfirming: () async {
+          await shell.setConfirmQuit(enabled: false);
+        },
+        // The single exit path below.
+        exit: () async {
+          await ServicesBinding.instance.exitApplication(
+            AppExitType.cancelable,
+          );
+        },
+      );
       _tray = TrayController(
         host: shell.tray,
         pipeline: _pipeline,
         onOpen: window.showWindow,
-        // Quit goes through the single exit path below.
-        onQuit: () => unawaited(
-          ServicesBinding.instance.exitApplication(AppExitType.cancelable),
-        ),
+        onQuit: () => unawaited(quit.quit()),
       )..start();
+      unawaited(_startHiddenIfLaunchedAtLogin(shell, window));
     }
     unawaited(_setup.recheck());
+  }
+
+  /// A login-item launch starts with the window hidden (the runner never
+  /// shows it); tell the engine so it polls slowly and pauses the meters.
+  Future<void> _startHiddenIfLaunchedAtLogin(
+    DesktopShell shell,
+    WindowBehavior window,
+  ) async {
+    final atLogin = await shell.wasLaunchedAtLogin();
+    // Already opened from the tray meanwhile: leave it open.
+    if (atLogin && mounted && !window.isWindowVisible) window.hideToTray();
+  }
+
+  /// Asks before quitting, above the current route. Without a navigator
+  /// there is nowhere to ask, so it quits as asked.
+  Future<QuitAnswer?> _confirmQuit() async {
+    final context = _router.routerDelegate.navigatorKey.currentContext;
+    if (context == null) return (quit: true, dontAskAgain: false);
+    return QuitConfirmationDialog.show(context);
   }
 
   /// The single exit path: stop the engine so the virtual mic goes
@@ -129,6 +166,11 @@ class _MuteAroundState extends State<MuteAround> {
         ),
         RepositoryProvider.value(
           value: DiagnosticsCubitFactory(widget.createDiagnosticsCubit),
+        ),
+        RepositoryProvider.value(
+          value: BackgroundSettingsCubitFactory(
+            widget.createBackgroundSettingsCubit,
+          ),
         ),
       ],
       child: MultiBlocProvider(
